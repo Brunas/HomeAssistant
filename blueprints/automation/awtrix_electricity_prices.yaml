@@ -3,7 +3,7 @@ blueprint:
   description: |
     **Nordpool 15-Minute Sliding Window Power Graph**
 
-    This blueprint displays real-time electricity prices on an **AWTRIX (Ulanzi TC001)** clock with high-resolution detail. Unlike standard hourly displays, this automation uses **15-minute interval data** to provide a more precise look at price fluctuations.
+    This blueprint displays real-time electricity prices on an **AWTRIX NG (Ulanzi TC001)** clock with high-resolution detail. The automation uses **15-minute interval data** to show price fluctuations.
 
     **Key Features:**
     * **Sliding 6-Hour Window:** The graph doesn't reset at midnight; instead, the first pixel ($x=8$) always represents the **current 15-minute price**, followed by 23 pixels showing the next **5 hours and 45 minutes** of upcoming prices.
@@ -22,7 +22,7 @@ blueprint:
         device:
           integration: mqtt
           manufacturer: Blueforcer
-          model: AWTRIX Light
+          model: AWTRIX NG
           multiple: true
     prices_today:
       name: Prices Today Sensor
@@ -74,6 +74,7 @@ blueprint:
       default: 15
     icon:
       name: Icon
+      description: Enter the filename of an icon installed on the clock, without its extension.
       selector:
         text: {}
       default: "54077"
@@ -101,17 +102,15 @@ variables:
   icon_id: !input icon
   duration_time: !input message_duration
 
-  devices_topics: >-
-    {% set ns = namespace(topics=[]) %}
-    {% for dev_id in device_ids %}
-      {% set t_ent = device_entities(dev_id) | select('search','device_topic') | list %}
-      {% if t_ent | length > 0 %}
-        {% set base = states(t_ent[0]) %}
-        {% if base and base != 'unknown' %}
-          {% set ns.topics = ns.topics + [ base ~ '/custom/electricity_prices' ] %}
-        {% endif %}
-      {% endif %}
-    {% endfor %}
+  devices_topics: |-
+    {%- set ns = namespace(topics=[]) -%}
+    {%- for device_id in device_ids -%}
+      {%- set entity = device_entities(device_id) | select('match', '^sensor[.].+_mqtt_prefix$') | first | default(none) -%}
+      {%- set prefix = states(entity) | trim if entity and has_value(entity) else '' -%}
+      {%- if prefix -%}
+        {%- set ns.topics = ns.topics + [prefix ~ '/cmd/apps/pushed/electricity_prices'] -%}
+      {%- endif -%}
+    {%- endfor -%}
     {{ ns.topics }}
 
   final_payload: >-
@@ -157,14 +156,14 @@ variables:
       {% if data_idx < full_list | length %}
         {% set raw_h = full_list[data_idx] %}
         {% set h_val = (raw_h.value if raw_h is mapping else raw_h) | float(0) * multiplier %}
-        {% set h_color = colors[0].c %}
-        {% if h_val >= colors[-1].p %}
+        {% set h_color = colors[0].c if colors else "#FFFFFF" %}
+        {% if colors and h_val >= colors[-1].p %}
           {% set h_color = colors[-1].c %}
         {% else %}
           {% set h_low = colors | selectattr('p', 'le', h_val) | list | last %}
-          {% set h_color = h_low.c if h_low is defined else colors[0].c %}
+          {% set h_color = h_low.c if h_low is defined else h_color %}
         {% endif %}
-        {% set ns_draw.pixels = ns_draw.pixels + [{"dp": [8 + i, 7, h_color]}] %}
+        {% set ns_draw.pixels = ns_draw.pixels + [["pixel", 8 + i, 7, h_color]] %}
       {% endif %}
     {% endfor %}
 
@@ -172,10 +171,10 @@ variables:
       {
         "text": price ~ unit_text,
         "icon": icon_id | string,
-        "duration": duration_time | int,
-        "color": current_color,
-        "textCase": 2,
-        "lifetimeMode": 1,
+        "durationMs": (duration_time | float(0) * 1000) | int,
+        "textColor": current_color,
+        "textCase": "asTyped",
+        "lifetimeExpiry": "mark",
         "draw": ns_draw.pixels
       } | to_json
     }}

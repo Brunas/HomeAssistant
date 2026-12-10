@@ -1,7 +1,7 @@
 blueprint:
   name: AWTRIX Calendar Notifier
   description:
-    "This blueprint will print notification when calendar event happens.
+    "This blueprint shows calendar reminders on AWTRIX NG.
 
     [Google calendar integration](https://www.home-assistant.io/integrations/google)
     was used for initial testing. Other calendars might work too.
@@ -14,12 +14,10 @@ blueprint:
     Message is shown every 5 minutes in interval from configurable amount of hours
     before event start time till event start.
 
-    Sounds are also supported. Separate map should be populated to make it work. If
-    no sounds are set, obviously no sound is triggered. Make sure configured sounds
-    are uploaded to AWTRIX MELODIES folder. More details are [here](https://blueforcer.github.io/awtrix3/#/sounds)
+    Sounds are also supported. Map event titles to the names of melodies stored
+    in the clock's MELODIES folder. See the [AWTRIX NG audio documentation](https://ang.blueforcer.de/esp32/reference/mqtt/#audioplay).
 
-    Sound is sent using separate topic every 5 minutes from the event start time till event end time
-    which suggests to provide more care with event scheduling :)
+    The configured sound plays during the five minutes before the event starts.
 
     Inspired by awesome work of Jeeftor "
   domain: automation
@@ -31,7 +29,7 @@ blueprint:
         device:
           integration: mqtt
           manufacturer: Blueforcer
-          model: AWTRIX 3
+          model: AWTRIX NG
           multiple: true
     app_name:
       name: Awtrix Application name
@@ -118,7 +116,7 @@ blueprint:
     push_icon:
       name: Icon Mode
       description:
-        "Please select the pushIcon setting for the icon\n\n  - `0`  Icon
+        "Please select how the icon moves with the text\n\n  - `0`  Icon
         doesn't move\n\n  - `1`  Icon moves with text and will not appear again\n\n
         \ - `2` Icon moves with text but appears again when the text starts to scroll
         again\n"
@@ -141,17 +139,16 @@ mode: single
 variables:
   device_ids: !input awtrix
   app_name: !input app_name
-  devices_topics: >-
-    {%- macro get_device_topic(device_id) %} 
-    {{- states((device_entities(device_id) | select('search','device_topic') | list)[0]) }}
-    {%- endmacro %}
-    {%- set ns = namespace(devices=[]) %}
-    {%- for device_id in device_ids %}
-    {%- set device=get_device_topic(device_id)|replace(' ','') %}
-    {% set ns.devices = ns.devices + [ device ] %}
-    {%- endfor %}
-    {{ ns.devices | reject('match','unavailable') | list}}
-
+  devices_topics: |-
+    {%- set ns = namespace(topics=[]) -%}
+    {%- for device_id in device_ids -%}
+      {%- set entity = device_entities(device_id) | select('match', '^sensor[.].+_mqtt_prefix$') | first | default(none) -%}
+      {%- set prefix = states(entity) | trim if entity and has_value(entity) else '' -%}
+      {%- if prefix -%}
+        {%- set ns.topics = ns.topics + [prefix] -%}
+      {%- endif -%}
+    {%- endfor -%}
+    {{ ns.topics }}
   calendar: !input calendar
   message_attr_name: !input message_attr_name
   start_time_attr_name: !input start_time_attr_name
@@ -180,15 +177,30 @@ variables:
   lifetime: !input lifetime
   push_icon: !input push_icon
   payload_internal:
-    "{\"icon\":\"{{icon}}\",\n    \"text\":\"{{state_attr(calendar,start_time_attr_name)}}
-    {{state_attr(calendar,message_attr_name)}}\",\n    \"pushIcon\":\"{{push_icon}}\",\n
-    \"repeat\":1,\"textCase\":2,\"textOffset\":33,\"duration\":{{duration}},\"lifetime\":{{lifetime}}}"
-  payload: >-
-    {%- set event_timestamp = state_attr(calendar,start_time_attr_name)| as_datetime | default(now(), true)|as_local %}
-    {{ iif(now() >= event_timestamp - timedelta(hours = hours_before), payload_internal, "{}") }}
-  sound_payload: >-
-    {%- set event_timestamp = state_attr(calendar,start_time_attr_name)| as_datetime | default(now(), true)|as_local %}
-    {{ iif(now() >=  event_timestamp - timedelta(minutes = 5), '{"sound":"' ~ sound ~ '"}', "{}") }}
+    |-
+      {{ {
+        'icon': icon | string,
+        'text': state_attr(calendar, start_time_attr_name) ~ ' ' ~ state_attr(calendar, message_attr_name),
+        'iconMode': {0: 'fixed', 1: 'pushOnce', 2: 'push'}.get(push_icon | int(0), 'fixed'),
+        'repeat': 1,
+        'textCase': 'asTyped',
+        'textOffsetX': 33,
+        'durationMs': (duration | float(0) * 1000) | int,
+        'lifetimeMs': (lifetime | float(0) * 1000) | int
+      } | to_json }}
+  payload: |-
+    {%- set event = state_attr(calendar, start_time_attr_name) | as_datetime(default=none) -%}
+    {%- if event is not none and now() >= (event | as_local) - timedelta(hours=hours_before | float(0)) -%}
+      {{ payload_internal }}
+    {%- endif -%}
+  sound_payload: |-
+    {%- set event = state_attr(calendar, start_time_attr_name) | as_datetime(default=none) -%}
+    {%- if event is not none and (sound | default('', true) | trim) -%}
+      {%- set local_event = event | as_local -%}
+      {%- if local_event - timedelta(minutes=5) <= now() < local_event -%}
+        {{ {'file': sound | trim} | to_json }}
+      {%- endif -%}
+    {%- endif -%}
 trigger:
   - platform: time_pattern
     minutes: /5
@@ -201,11 +213,15 @@ action:
           data:
             qos: 0
             retain: false
-            topic: "{{ repeat.item }}/custom/{{app_name}}"
-            payload: "{{payload}}"
-        - service: mqtt.publish
-          data:
-            qos: 0
-            retain: false
-            topic: "{{ repeat.item }}/sound"
-            payload: "{{sound_payload}}"
+            topic: "{{ repeat.item }}/cmd/apps/pushed/{{ app_name }}"
+            payload: "{{ payload }}"
+        - if:
+            - condition: template
+              value_template: "{{ sound_payload | trim != '' }}"
+          then:
+            - service: mqtt.publish
+              data:
+                qos: 0
+                retain: false
+                topic: "{{ repeat.item }}/cmd/audio/play"
+                payload: "{{ sound_payload }}"
