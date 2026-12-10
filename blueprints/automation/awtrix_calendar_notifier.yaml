@@ -15,7 +15,7 @@ blueprint:
     before event start time till event start.
 
     Sounds are also supported. Map event titles to the names of melodies stored
-    in the clock's MELODIES folder. See the [AWTRIX NG audio documentation](https://ang.blueforcer.de/esp32/reference/mqtt/#audioplay).
+    in the clock's MELODIES folder. See the [AWTRIX NG audio documentation](https://blueforcer.github.io/awtrix-ng/esp32/guides/sounds/).
 
     The configured sound plays during the five minutes before the event starts.
 
