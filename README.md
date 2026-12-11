@@ -1,161 +1,149 @@
-# HomeAssistant
+# Home Assistant Blueprints for AWTRIX NG
 
-Repository contains various home assistant scripts and automations
+Choose the blueprint for what you want to show on your AWTRIX NG display. Both use Home Assistant's MQTT integration.
+
+| Blueprint | What it shows | Home Assistant inputs |
+| --- | --- | --- |
+| [AWTRIX Calendar Notifier](#awtrix-calendar-notifier) | Upcoming events, such as bin collection reminders | A calendar entity |
+| [AWTRIX Electricity Prices](#awtrix-electricity-prices) | The current electricity price and a six-hour graph | Today's and tomorrow's 15-minute price sensors |
 
 ## AWTRIX Calendar Notifier
 
-Sends notification about upcoming calendar event to your AWTRIX lite device. I've started to work from creating Google Calendar with all my schedules, e.g. trash emptying. Any icons can be used for this.
+Shows the next calendar event's title and start time. It checks every five minutes and starts showing the reminder within the lead time you choose. You can assign an icon and a melody to each event title.
 
-[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2FBrunas%2FHomeAssistant%2Fmaster%2Fblueprints%2Fautomation%2Fawtrix_calendar_notifier.yaml)
+[![Import the AWTRIX Calendar Notifier blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2FBrunas%2FHomeAssistant%2Fmaster%2Fblueprints%2Fautomation%2Fawtrix_calendar_notifier.yaml)
+
+### Calendar setup
+
+1. Import the blueprint and create an automation from it. Select your AWTRIX NG display and calendar entity. The original setup used Google Calendar for bin collection reminders.
+2. Set **Number of Hours before Event** to control when reminders begin.
+3. To add icons, upload them to `/ICONS` and map event titles to icon names in **An event message-to-icon name map**.
+4. To add sound, upload melodies to `/MELODIES` and map event titles to sound names in **An event message-to-sound name map**. The sound plays during the five minutes before the event starts.
 
 ## AWTRIX Electricity Prices
 
-This blueprint displays real-time electricity prices on an AWTRIX lite clock with high-resolution detail. Unlike standard hourly displays, this automation uses **15-minute interval data** to provide a more precise look at price fluctuations.
+Shows the current price and up to 24 consecutive 15-minute intervals, starting with the current interval. The graph continues past midnight when tomorrow's prices are available. The price text and graph use your configured color thresholds.
 
-**Key Features:**
+[![Import the AWTRIX Electricity Prices blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2FBrunas%2FHomeAssistant%2Fmaster%2Fblueprints%2Fautomation%2Fawtrix_electricity_prices.yaml)
 
-* **Sliding 6-Hour Window:** The graph doesn't reset at midnight; instead, the first pixel ($x=8$) always represents the **current 15-minute price**, followed by 23 pixels showing the next **5 hours and 45 minutes** of upcoming prices.
-* **Today & Tomorrow Integration:** Automatically merges data from "Today" and "Tomorrow" sensors to ensure the graph remains full even late in the evening.
-* **Dynamic Color Gradient:** The main text and every individual pixel in the graph are color-coded based on your custom price thresholds (e.g., Green for cheap, Red for expensive), with smooth color interpolation for the main text.
-* **Precision Indexing:** Uses a mathematical offset $(Hour \times 4 + Minute \div 15)$ to ensure the display perfectly syncs with the current 15-minute billing slot.
-* **Efficient MQTT Handling:** Pre-calculates the entire JSON payload as a single string to avoid Home Assistant template errors.
+### Electricity price setup
 
-### Jinja2 macro
+1. With Nord Pool configured in Home Assistant, save the tariff macro below as `/config/custom_templates/electricity.jinja` and adapt the rates and tariff hours to your plan.
+2. Add the **Electricity Prices Today** and **Electricity Prices Tomorrow** template sensors below. Each exposes a `prices` attribute with the 15-minute prices in EUR/kWh.
+3. Import the blueprint and create an automation from it. Select your AWTRIX NG display and set **Prices Today Sensor** and **Prices Tomorrow Sensor** to the two template sensors. Keep **Prices Attribute** set to `prices` for these examples.
+4. Set the display unit, multiplier, price colors, and icon. For the default icon, install `54077` on the display. For EUR/kWh input, the default multiplier of `100` displays the price in cents.
 
-Following jinja macro is required to keep electricity price calculation in one place:
+<details>
+<summary>Tariff macro for electricity.jinja</summary>
 
-1. Change `0.15409`, `0.09601` and `1.21` to your providers daylight margin, night margin and VAT multiplier respectively.
-
-2. In Lithuania night tariff in Summer is from midnight to 8:00, when in Winter it's from 23:00 to 7:00 - change that if it's different for you.
-
-3. Place it in `/config/custom_templates/electricity.jinja`.
-
->**NOTE**: Margins include VAT already.
-
+The example uses a VAT multiplier of `1.21` and daytime and nighttime margins of `0.15409` and `0.09601` EUR/kWh. The margins already include VAT. It applies the night tariff all weekend and on weekdays from 00:00 to 08:00 in summer or 23:00 to 07:00 in winter.
 
 ```jinja
 {# /config/custom_templates/electricity.jinja #}
 
 {% macro calculate_electricity_price(raw_price, dt) %}
-  {# 1. Setup Constants #}
   {% set vat = 1.21 %}
   {% set day_m = 0.15409 %}
   {% set night_m = 0.09601 %}
 
-  {# 2. Convert raw MWh to kWh and add VAT #}
   {% set price_with_vat = (raw_price / 1000) * vat %}
-
-  {# 3. Determine Time Context from the provided datetime #}
   {% set local_dt = dt | as_local %}
   {% set hour = local_dt.hour %}
   {% set is_weekend = local_dt.isoweekday() >= 6 %}
   {% set is_summer = local_dt.timetuple().tm_isdst > 0 %}
 
-  {# 4. Apply Tariff Logic #}
   {% if is_weekend %}
     {{ (price_with_vat + night_m) | round(3) }}
+  {% elif is_summer %}
+    {{ (price_with_vat + (night_m if hour < 8 else day_m)) | round(3) }}
   {% else %}
-    {% if is_summer %}
-      {# Summer: Night 00:00 - 08:00 #}
-      {{ (price_with_vat + (night_m if hour < 8 else day_m)) | round(3) }}
-    {% else %}
-      {# Winter: Day 07:00 - 23:00 #}
-      {{ (price_with_vat + (day_m if (hour >= 7 and hour < 23) else night_m)) | round(3) }}
-    {% endif %}
+    {{ (price_with_vat + (day_m if 7 <= hour < 23 else night_m)) | round(3) }}
   {% endif %}
 {% endmacro %}
 ```
 
-### Template sensors
+</details>
 
-Following template sensors need to be defined to retrieve Nordpool prices in 15-minute intervals with suplemental Current 15-minute Price and Current Hourly Price sensors at the bottom:
+<details>
+<summary>Required Nord Pool template sensors</summary>
 
-1. Get YOUR_CONFIG_ENTRY_ID in developer tools while trying to execute `nordpool.get_prices_for_date` and turning on YAML view
-
-2. `sensor.nord_pool_lt_dabartine_kaina` change to your NordPool integration current price sensor - it's returning hourly price.
+In **Developer Tools → Actions**, select `nordpool.get_prices_for_date` and your Nord Pool entry, then switch to YAML mode to find the `config_entry` value. Replace both `YOUR_CONFIG_ENTRY_ID` placeholders and both `LT` region codes as needed. If you already have a `template:` section, add the list item to it.
 
 ```yaml
 template:
-    - trigger:
-        - platform: time_pattern
+  - trigger:
+      - platform: time_pattern
         hours: "/1"
-        - platform: homeassistant
+      - platform: homeassistant
         event: start
     action:
-        - action: nordpool.get_prices_for_date
-            data:
-            config_entry: "YOUR_CONFIG_ENTRY_ID"
-            date: "{{ now().date() }}"
-            response_variable: today_raw
-        - action: nordpool.get_prices_for_date
+      - action: nordpool.get_prices_for_date
         data:
-            config_entry: "YOUR_CONFIG_ENTRY_ID"
-            date: "{{ (now() + timedelta(days=1)).date() }}"
-            response_variable: tomorrow_raw
+          config_entry: "YOUR_CONFIG_ENTRY_ID"
+          date: "{{ now().date() }}"
+        response_variable: today_raw
+      - action: nordpool.get_prices_for_date
+        data:
+          config_entry: "YOUR_CONFIG_ENTRY_ID"
+          date: "{{ (now() + timedelta(days=1)).date() }}"
+        response_variable: tomorrow_raw
     sensor:
-        - name: "Electricity Prices Today"
+      - name: "Electricity Prices Today"
         unique_id: "electricity_prices_today"
         state: "{{ now().strftime('%Y-%m-%d') }}"
         attributes:
-            prices: >
-                {% from 'electricity.jinja' import calculate_electricity_price %}
-                {% set ns = namespace(items=[]) %}
-                {% set raw_list = today_raw.get('LT', []) %}
-
-                {% if raw_list | count > 0 %}
-                    {% for item in raw_list %}
-                    {# We pass the raw price and the start time to the macro #}
-                    {% set final_p = calculate_electricity_price(item.price, as_datetime(item.start)) %}
-                    {% set ns.items = ns.items + [final_p | float] %}
-                    {% endfor %}
-                {% endif %}
-                {{ ns.items }}
-        - name: "Electricity Prices Tomorrow"
+          prices: >
+            {% from 'electricity.jinja' import calculate_electricity_price %}
+            {% set ns = namespace(items=[]) %}
+            {% for item in today_raw.get('LT', []) %}
+              {% set final_p = calculate_electricity_price(item.price, as_datetime(item.start)) %}
+              {% set ns.items = ns.items + [final_p | float] %}
+            {% endfor %}
+            {{ ns.items }}
+      - name: "Electricity Prices Tomorrow"
         unique_id: "electricity_prices_tomorrow"
-        state: "{{ (now() + timedelta(days=1)).strftime('%Y-%m-%d') }}"
+        state: "{{ (now() + timedelta(days=1)).date() }}"
         attributes:
-            prices: >
-                {% from 'electricity.jinja' import calculate_electricity_price %}
-                {% set ns = namespace(items=[]) %}
-                {% set raw_list = tomorrow_raw.get('LT', []) %}
+          prices: >
+            {% from 'electricity.jinja' import calculate_electricity_price %}
+            {% set ns = namespace(items=[]) %}
+            {% for item in tomorrow_raw.get('LT', []) %}
+              {% set final_p = calculate_electricity_price(item.price, as_datetime(item.start)) %}
+              {% set ns.items = ns.items + [final_p | float] %}
+            {% endfor %}
+            {{ ns.items }}
+```
 
-                {% if raw_list | count > 0 %}
-                    {% for item in raw_list %}
-                    {# We pass the raw price and the start time to the macro #}
-                    {% set final_p = calculate_electricity_price(item.price, as_datetime(item.start)) %}
-                    {% set ns.items = ns.items + [final_p | float] %}
-                    {% endfor %}
-                {% endif %}
-                {{ ns.items }}
+</details>
 
-    - sensor:
-        - name: "Current Hourly Electricity Price with Tariffs"
+<details>
+<summary>Optional current-price sensors</summary>
+
+These sensors expose the current hourly price and the current 15-minute price as entities. Add the following list items to the same `template:` section. Replace `sensor.nord_pool_lt_dabartine_kaina` with your hourly Nord Pool sensor in EUR/kWh.
+
+```yaml
+  - sensor:
+      - name: "Current Hourly Electricity Price with Tariffs"
         unique_id: "sensor.current_hourly_electricity_price_with_tariffs"
         unit_of_measurement: "EUR/kWh"
         state: >
-            {% from 'electricity.jinja' import calculate_electricity_price %}
-            {# Get the current raw hourly price from Nordpool #}
-            {% set raw = states('sensor.nord_pool_lt_dabartine_kaina') | float(0) %}
-            {# If the hourly sensor is in EUR/kWh already, multiply by 1000 to feed the macro #}
-            {{ calculate_electricity_price(raw * 1000, now()) }}
+          {% from 'electricity.jinja' import calculate_electricity_price %}
+          {% set raw = states('sensor.nord_pool_lt_dabartine_kaina') | float(0) %}
+          {{ calculate_electricity_price(raw * 1000, now()) }}
 
-    - sensor:
-        - name: "Current 15min Electricity Price with Tariffs"
+      - name: "Current 15min Electricity Price with Tariffs"
         unique_id: "sensor.current_15min_electricity_price_with_tariffs"
         unit_of_measurement: "EUR/kWh"
         state: >
-            {% set prices = state_attr('sensor.electricity_prices_today', 'prices') %}
-            {% if prices and prices | length >= 96 %}
-                {# Calculate current 15-min index (0-95) #}
-                {% set idx = (now().hour * 4) + (now().minute // 15) %}
-                {{ prices[idx] | float(0) | round(3) }}
-            {% else %}
-                {# Fallback to the hourly sensor only if the 15-min list isn't ready #}
-                {{ states('sensor.current_hourly_electricity_price_with_tariffs') }}
-            {% endif %}                 
-
+          {% set prices = state_attr('sensor.electricity_prices_today', 'prices') %}
+          {% if prices and prices | length >= 96 %}
+            {% set idx = (now().hour * 4) + (now().minute // 15) %}
+            {{ prices[idx] | float(0) | round(3) }}
+          {% else %}
+            {{ states('sensor.current_hourly_electricity_price_with_tariffs') }}
+          {% endif %}
 ```
 
-Based on an outdated Nordpool blueprint.
+</details>
 
-[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2FBrunas%2FHomeAssistant%2Fmaster%2Fblueprints%2Fautomation%2Fawtrix_electricity_prices.yaml)
+The electricity price automation is based on an earlier Nord Pool blueprint.
