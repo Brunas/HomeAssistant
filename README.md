@@ -31,7 +31,8 @@ Shows the current price and up to 24 consecutive 15-minute intervals, starting w
 1. With Nord Pool configured in Home Assistant, save the tariff macro below as `/config/custom_templates/electricity.jinja` and adapt the rates and tariff hours to your plan.
 2. Add the **Electricity Prices Today** and **Electricity Prices Tomorrow** template sensors below. Each exposes a `prices` attribute with the 15-minute prices in EUR/kWh.
 3. Import the blueprint and create an automation from it. Select your AWTRIX NG display and set **Prices Today Sensor** and **Prices Tomorrow Sensor** to the two template sensors. Keep **Prices Attribute** set to `prices` for these examples.
-4. Set the display unit, multiplier, price colors, and icon. For the default icon, install `54077` on the display. For EUR/kWh input, the default multiplier of `100` displays the price in cents.
+4. Set the display unit, multiplier, price colors, and icon. For EUR/kWh input, the default multiplier of `100` displays the price in cents.
+5. To use the default icon, download [54077.gif from LaMetric](https://developer.lametric.com/content/apps/icon_thumbs/54077.gif) and upload it through **Icons → Add** in the AWTRIX NG web UI. Keep **Icon** set to `54077`.
 
 <details>
 <summary>Tariff macro for electricity.jinja</summary>

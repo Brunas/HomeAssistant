@@ -1,18 +1,24 @@
 blueprint:
   name: "AWTRIX Electricity Prices 15m"
   description: |
-    **Nordpool 15-Minute Sliding Window Power Graph**
+    Shows the current electricity price and a color-coded six-hour graph on
+    AWTRIX NG. Each pixel represents one 15-minute interval, starting with the
+    current one. The graph continues past midnight when tomorrow's prices are
+    available.
 
-    This blueprint displays real-time electricity prices on an **AWTRIX NG (Ulanzi TC001)** clock with high-resolution detail. The automation uses **15-minute interval data** to show price fluctuations.
+    ### Setup
 
-    **Key Features:**
-    * **Sliding 6-Hour Window:** The graph doesn't reset at midnight; instead, the first pixel ($x=8$) always represents the **current 15-minute price**, followed by 23 pixels showing the next **5 hours and 45 minutes** of upcoming prices.
-    * **Today & Tomorrow Integration:** Automatically merges data from "Today" and "Tomorrow" sensors to ensure the graph remains full even late in the evening.
-    * **Dynamic Color Gradient:** The main text and every individual pixel in the graph are color-coded based on your custom price thresholds (e.g., Green for cheap, Red for expensive), with smooth color interpolation for the main text.
-    * **Precision Indexing:** Uses a mathematical offset (Hour x 4 + Minute / 15) to ensure the display perfectly syncs with the current 15-minute billing slot.
-    * **Efficient MQTT Handling:** Pre-calculates the entire JSON payload as a single string to avoid Home Assistant template errors.
+    1. Select one or more AWTRIX NG displays discovered through MQTT.
+    2. Select today's and tomorrow's 15-minute price sensors. Keep **Prices
+       Attribute** set to `prices` when using the Nord Pool examples.
+    3. Set **Unit** and **Multiplier** for the sensor values. For prices in
+       EUR/kWh, a multiplier of `100` displays cents per kWh. Set **Color Map**
+       thresholds in the display unit.
+    4. To use the default icon, download [54077.gif from LaMetric](https://developer.lametric.com/content/apps/icon_thumbs/54077.gif) and upload it
+       through **Icons → Add** in the AWTRIX NG web UI. Keep **Icon** set to `54077`.
 
-    More details about required Jinja2 macro, template sensors used in this blueprint can be found in the [README](https://github.com/Brunas/HomeAssistant?tab=readme-ov-file#awtrix-electricity-prices)
+    The [README setup guide](https://github.com/Brunas/HomeAssistant#awtrix-electricity-prices)
+    includes the Nord Pool template sensors and the tariff macro.
   domain: automation
   author: "Brunas"
   input:
